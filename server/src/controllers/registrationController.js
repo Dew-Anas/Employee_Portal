@@ -1,15 +1,16 @@
 // TEMP-DB: Writes to the shared `users` collection (owner: Dev_B / admin) so the
 // admin Users page shows the registration, plus our own `employeeprofiles` collection
 // (NIC, photos, address). Employee stays inactive until admin activates the account.
+// SKILL: one skill per employee (lead rule). The skill name comes from the admin's services
+// (requiredSkills), so admin assign matches it exactly. See utils/skillCatalog.js.
 // TODO(merge): Dev_B should add address / nicNumber / profile fields to their User schema
 // if admin needs to see them.
 
-const mongoose = require("mongoose");
 const bcrypt = require("bcryptjs");
 const EmployeeProfile = require("../models/EmployeeProfile");
-const Category = require("../models/Category");
 const User = require("../models/User");
 const { isValidEmail } = require("../utils/validators");
+const { findSkill } = require("../utils/skillCatalog");
 
 const nicRegex = /^(\d{9}[VvXx]|\d{12})$/;
 const phoneRegex = /^\+?\d{9,15}$/;
@@ -33,7 +34,7 @@ const submitRegistration = async (req, res) => {
     const phone = clean(b.phone).replace(/\s/g, "");
     const address = clean(b.address);
     const nicNumber = clean(b.nicNumber).toUpperCase();
-    const skillCategory = clean(b.skillCategory);
+    const skillInput = clean(b.skill);
     const password = typeof b.password === "string" ? b.password : "";
 
     // 1. Required fields
@@ -77,15 +78,13 @@ const submitRegistration = async (req, res) => {
       });
     }
 
-    // 7. Active category (its name becomes the employee's skill, same as admin skills)
-    if (!mongoose.isValidObjectId(skillCategory)) {
+    // 7. Skill must be one of the skills the admin's services require.
+    //    The exact catalog name is saved, so admin assign (skills vs requiredSkills) matches.
+    const skillEntry = await findSkill(skillInput);
+    if (!skillEntry) {
       return res.status(400).json({ success: false, message: "Please select a valid skill" });
     }
-
-    const category = await Category.findOne({ _id: skillCategory, status: "Active" });
-    if (!category) {
-      return res.status(400).json({ success: false, message: "Please select a valid skill" });
-    }
+    const skill = skillEntry.name;
 
     // 8. Duplicates
     const userExists = await User.exists({ email });
@@ -111,7 +110,7 @@ const submitRegistration = async (req, res) => {
       phone,
       password: hashedPassword,
       role: "employee",
-      skills: [category.name],
+      skills: [skill],
       isActive: false,
     });
 
@@ -124,7 +123,7 @@ const submitRegistration = async (req, res) => {
         phone,
         address,
         nicNumber,
-        skillCategory,
+        skill,
         nicFrontImage: toImage(files.nicFrontImage[0]),
         nicBackImage: toImage(files.nicBackImage[0]),
         profilePhoto: toImage(files.profilePhoto[0]),

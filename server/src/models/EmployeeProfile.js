@@ -1,4 +1,3 @@
-
 const mongoose = require("mongoose");
 
 const imageSchema = new mongoose.Schema(
@@ -49,11 +48,16 @@ const employeeProfileSchema = new mongoose.Schema(
       uppercase: true,
     },
 
-    // Selected skill category
+    // Skill chosen at registration (a name from the services' requiredSkills, e.g. "AC Service").
+    skill: {
+      type: String,
+      trim: true,
+    },
+
+    // OLD field: category chosen before the skill list existed. Kept optional so older records stay valid.
     skillCategory: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Category",
-      required: true,
     },
 
     // Required employee images
@@ -119,4 +123,3 @@ module.exports = mongoose.model(
   "EmployeeProfile",
   employeeProfileSchema
 );
-

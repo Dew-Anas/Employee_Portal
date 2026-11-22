@@ -1,10 +1,10 @@
-
 const express = require("express");
 const cors = require("cors");
 const dotenv = require("dotenv");
 const connectDB = require("./config/db");
 const authRoutes = require("./routes/authRoutes");
 const categoryRoutes = require("./routes/categoryRoutes");
+const skillRoutes = require("./routes/skillRoutes");
 const registrationRoutes = require("./routes/registrationRoutes");
 
 const Attendance = require("./models/Attendance");
@@ -46,6 +46,9 @@ app.use("/api/auth", authRoutes);
 
 //categoryRoutes
 app.use("/api/categories",categoryRoutes);
+
+// Skills for the Register page (names come from the admin's services)
+app.use("/api/skills", skillRoutes);
 
 //registration
 app.use("/api/registrations", registrationRoutes);

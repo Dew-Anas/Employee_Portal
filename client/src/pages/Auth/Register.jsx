@@ -1,8 +1,8 @@
-// Employee self-registration. POST /registrations (multipart): details, password, skill
-// (category id), NIC front/back and profile photo. The account stays inactive until an
+// Employee self-registration. POST /registrations (multipart): details, password, ONE skill
+// (name from GET /skills = the admin's service skills), NIC front/back and profile photo. The account stays inactive until an
 // admin activates it. Same validation rules as the backend registrationController.
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { LuCheck } from "react-icons/lu";
 import api from "../../services/api";
@@ -11,7 +11,6 @@ import AuthShell from "../../components/auth/AuthShell";
 import {
   TextField,
   PasswordField,
-  SelectField,
   FileField,
 } from "../../components/auth/AuthFields";
 
@@ -27,7 +26,7 @@ const emptyForm = {
   phone: "",
   address: "",
   nicNumber: "",
-  skillCategory: "",
+  skill: "",
   password: "",
   confirmPassword: "",
 };
@@ -42,32 +41,109 @@ function SectionTitle({ children }) {
   );
 }
 
+// One skill per employee. Each card shows the skill and the jobs it covers,
+// so the employee can see exactly what work he will receive.
+function SkillPicker({ skills, value, onChange, loading, failed, onRetry }) {
+  if (loading) {
+    return (
+      <div className="grid gap-3 sm:grid-cols-2" role="status" aria-label="Loading skills">
+        <div className="h-20 animate-pulse rounded-xl bg-elevated/60" />
+        <div className="h-20 animate-pulse rounded-xl bg-elevated/60" />
+      </div>
+    );
+  }
+
+  if (failed) {
+    return (
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">
+        <span>Could not load the skill list.</span>
+        <button
+          type="button"
+          onClick={onRetry}
+          className="shrink-0 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-elevated"
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
+
+  if (skills.length === 0) {
+    return (
+      <p className="rounded-xl border border-dashed border-line p-4 text-sm text-muted">
+        No skills are available yet. Please contact the administrator.
+      </p>
+    );
+  }
+
+  return (
+    <div role="radiogroup" aria-label="Your skill" className="grid gap-3 sm:grid-cols-2">
+      {skills.map((skill) => {
+        const selected = value === skill.name;
+
+        return (
+          <label
+            key={skill.name}
+            className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition ${
+              selected
+                ? "border-primary bg-primary/10"
+                : "border-line bg-surface hover:bg-elevated"
+            }`}
+          >
+            <input
+              type="radio"
+              name="skill"
+              value={skill.name}
+              checked={selected}
+              onChange={() => onChange(skill.name)}
+              className="mt-1 h-4 w-4 shrink-0 accent-primary"
+            />
+
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold text-ink">{skill.name}</span>
+              {skill.services.length > 0 && (
+                <span className="mt-1 block text-xs leading-5 text-muted">
+                  {skill.services.join(" · ")}
+                </span>
+              )}
+            </span>
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
 function Register() {
   const [form, setForm] = useState(emptyForm);
   const [images, setImages] = useState(emptyImages);
 
-  const [categories, setCategories] = useState([]);
+  const [skills, setSkills] = useState([]);
   const [loadingSkills, setLoadingSkills] = useState(true);
+  const [skillsFailed, setSkillsFailed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [submitted, setSubmitted] = useState("");
 
-  useEffect(() => {
-    const loadCategories = async () => {
-      try {
-        const res = await api.get("/categories");
-        setCategories(res.data.categories || []);
-      } catch (err) {
-        setError(
-          err.response?.data?.message || "Could not load skills. Please refresh the page."
-        );
-      } finally {
-        setLoadingSkills(false);
-      }
-    };
+  // Skill list = the skills the admin's services require (GET /api/skills).
+  const loadSkills = useCallback(async () => {
+    setLoadingSkills(true);
+    setSkillsFailed(false);
 
-    loadCategories();
+    try {
+      const res = await api.get("/skills");
+      setSkills(res.data.skills || []);
+    } catch (err) {
+      console.error("Skills load error:", err);
+      setSkillsFailed(true);
+    } finally {
+      setLoadingSkills(false);
+    }
   }, []);
+
+  useEffect(() => {
+    loadSkills();
+  }, [loadSkills]);
 
   const setField = (name) => (value) => setForm((prev) => ({ ...prev, [name]: value }));
   const setImage = (name) => (file) => {
@@ -99,7 +175,7 @@ function Register() {
     }
     if (!phoneRegex.test(phone)) return fail("Please enter a valid phone number (9-15 digits).");
     if (!nicRegex.test(nicNumber)) return fail("Please enter a valid NIC number.");
-    if (!form.skillCategory) return fail("Please select your skill.");
+    if (!form.skill) return fail("Please select your skill.");
     if (form.password.length < 8) return fail("Password must be at least 8 characters.");
     if (form.password !== form.confirmPassword) return fail("Passwords do not match.");
     if (!images.nicFrontImage || !images.nicBackImage || !images.profilePhoto) {
@@ -113,7 +189,7 @@ function Register() {
     formData.append("phone", phone);
     formData.append("address", address);
     formData.append("nicNumber", nicNumber);
-    formData.append("skillCategory", form.skillCategory);
+    formData.append("skill", form.skill);
     formData.append("password", form.password);
     formData.append("nicFrontImage", images.nicFrontImage);
     formData.append("nicBackImage", images.nicBackImage);
@@ -214,7 +290,7 @@ function Register() {
           autoComplete="street-address"
         />
 
-        <SectionTitle>Identity & skill</SectionTitle>
+        <SectionTitle>Identity</SectionTitle>
         <div className="grid gap-5 sm:grid-cols-2">
           <TextField
             label="NIC number"
@@ -222,20 +298,20 @@ function Register() {
             onChange={setField("nicNumber")}
             placeholder="123456789V or 12 digits"
           />
-          <SelectField
-            label="Skill / service offered"
-            value={form.skillCategory}
-            onChange={setField("skillCategory")}
-            disabled={loadingSkills}
-          >
-            <option value="">{loadingSkills ? "Loading skills..." : "Select your skill"}</option>
-            {categories.map((c) => (
-              <option key={c._id} value={c._id}>
-                {c.name}
-              </option>
-            ))}
-          </SelectField>
         </div>
+
+        <SectionTitle>Your skill</SectionTitle>
+        <p className="-mt-3 text-sm leading-6 text-muted">
+          Choose the work you do. You will receive jobs for this skill.
+        </p>
+        <SkillPicker
+          skills={skills}
+          value={form.skill}
+          onChange={setField("skill")}
+          loading={loadingSkills}
+          failed={skillsFailed}
+          onRetry={loadSkills}
+        />
 
         <SectionTitle>Account password</SectionTitle>
         <div className="grid gap-5 sm:grid-cols-2">
@@ -289,7 +365,7 @@ function Register() {
 
         <button
           type="submit"
-          disabled={submitting || loadingSkills}
+          disabled={submitting || loadingSkills || skillsFailed}
           className="w-full rounded-xl bg-primary py-3 text-sm font-semibold text-white transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {submitting ? "Submitting..." : "Submit registration"}
