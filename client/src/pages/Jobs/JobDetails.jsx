@@ -7,6 +7,8 @@
 // UI: step tracker, status badge, sticky info column on desktop. Logic is unchanged.
 // CONTACT: customer name / phone / address come from the job (server reads booking, else the service request).
 //          "Open in Maps" and "Call customer" unlock after the employee accepts (one switch: contactUnlocked).
+// CUSTOMER REQUEST: the customer's own description + photos (job.customerRequest), read-only.
+// PRICE: job.price (quotation amount). The server sends it only after Accept; the page reloads the job after Accept.
 
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -20,6 +22,8 @@ import {
   LuCheck,
   LuNavigation,
   LuLock,
+  LuBanknote,
+  LuImageOff,
 } from "react-icons/lu";
 
 import {
@@ -29,6 +33,7 @@ import {
   respondToJob,
   USING_DEMO_DATA,
 } from "../../services/jobService";
+import api from "../../services/api";
 import { getPhotos } from "../../services/photoService";
 import { getCompletionGate } from "../../services/completionService";
 
@@ -42,6 +47,23 @@ const formatWhen = (value) => {
   if (Number.isNaN(date.getTime())) return "Schedule to be confirmed";
 
   return date.toLocaleString("en-LK", { dateStyle: "full", timeStyle: "short" });
+};
+
+const formatPrice = (value) => `LKR ${Number(value).toLocaleString("en-LK")}`;
+
+// The customer's photos are saved as "/uploads/..." on the server, so build the full address.
+const assetUrl = (path) => {
+  if (!path) return "";
+  if (/^(https?:|data:)/i.test(path)) return path;
+
+  let origin = window.location.origin;
+  try {
+    origin = new URL(api.defaults.baseURL || "", window.location.origin).origin;
+  } catch {
+    // keep the page origin
+  }
+
+  return `${origin}${path.startsWith("/") ? "" : "/"}${path}`;
 };
 
 // Badge text + colour (same wording as the Assignments page).
@@ -72,6 +94,37 @@ function Card({ title, subtitle, children, className = "" }) {
       {subtitle && <p className="mt-1 text-xs text-muted">{subtitle}</p>}
       <div className={title ? "mt-4" : ""}>{children}</div>
     </section>
+  );
+}
+
+// One customer photo. Opens full size in a new tab; shows a calm placeholder if the file is missing.
+function RequestPhoto({ path, index }) {
+  const [failed, setFailed] = useState(false);
+
+  if (failed) {
+    return (
+      <div className="flex aspect-[4/3] flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-line bg-elevated/30 text-xs text-muted">
+        <LuImageOff size={18} />
+        Photo unavailable
+      </div>
+    );
+  }
+
+  return (
+    <a
+      href={assetUrl(path)}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="block overflow-hidden rounded-xl border border-line bg-elevated/30"
+    >
+      <img
+        src={assetUrl(path)}
+        alt={`Customer photo ${index + 1}`}
+        loading="lazy"
+        onError={() => setFailed(true)}
+        className="aspect-[4/3] w-full object-cover transition hover:opacity-90"
+      />
+    </a>
   );
 }
 
@@ -235,6 +288,9 @@ function JobDetails() {
 
       setResponse(answer);
       setShowDeclineBox(false);
+
+      // Reload so the price (sent only after Accept) appears.
+      if (answer === "Accepted") await loadJob();
     } catch (error) {
       console.error("Failed to send response:", error);
 
@@ -435,7 +491,7 @@ function JobDetails() {
         <div className="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
           {/* Info + steps (right column on desktop, first on mobile) */}
           <aside className="min-w-0 space-y-5 lg:col-start-2 lg:row-start-1 lg:sticky lg:top-6">
-            <Card title="Job details">
+            <Card title="Customer details">
               <dl className="space-y-4 text-sm">
                 <div className="flex items-start gap-3">
                   <LuUserRound className="mt-0.5 shrink-0 text-muted" size={18} />
@@ -459,6 +515,23 @@ function JobDetails() {
                         job.customerPhone || (
                           <span className="font-normal text-muted">Phone not provided</span>
                         )
+                      )}
+                    </dd>
+                  </div>
+                </div>
+
+                <div className="flex items-start gap-3">
+                  <LuBanknote className="mt-0.5 shrink-0 text-muted" size={18} />
+                  <div className="min-w-0">
+                    <dt className="text-xs text-muted">Service price</dt>
+                    <dd className="font-medium text-ink">
+                      {typeof job.price === "number" ? (
+                        formatPrice(job.price)
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 font-normal text-muted">
+                          <LuLock size={13} />
+                          Shown after you accept
+                        </span>
                       )}
                     </dd>
                   </div>
@@ -585,6 +658,28 @@ function JobDetails() {
 
           {/* Work area */}
           <div className="min-w-0 space-y-5 lg:col-start-1 lg:row-start-1">
+            {/* Customer request: what the customer asked for + their photos (read-only) */}
+            <Card title="Customer request" subtitle="What the customer asked for. Read only.">
+              {job.customerRequest?.description ? (
+                <p className="whitespace-pre-wrap break-words rounded-xl border border-line bg-elevated/40 p-3 text-sm text-ink">
+                  {job.customerRequest.description}
+                </p>
+              ) : (
+                <p className="text-sm text-muted">The customer did not add a description.</p>
+              )}
+
+              {(job.customerRequest?.images || []).length > 0 && (
+                <div className="mt-4">
+                  <p className="mb-2 text-xs text-muted">Customer photos</p>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    {job.customerRequest.images.map((path, index) => (
+                      <RequestPhoto key={path} path={path} index={index} />
+                    ))}
+                  </div>
+                </div>
+              )}
+            </Card>
+
             {/* Work instructions (read-only) */}
             <Card title="Work instructions" subtitle="Sent by admin. Read only.">
               {(job.requestedTasks || []).length === 0 &&

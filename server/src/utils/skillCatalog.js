@@ -1,59 +1,100 @@
+// server/src/utils/skillCatalog.js
+// WHY: Register page needs the work groups (categories) and the services inside each group,
+//      so the employee ticks every service he can do (one or many, in any group).
+// DATA: read live from the admin's `categories` and `services` collections (read-only, never edited here).
+// SKILLS SAVED TO users.skills (what admin assign compares with service.requiredSkills):
+//      for each ticked service -> its requiredSkills if admin filled them, otherwise the service name.
+
 const mongoose = require("mongoose");
 const Service = require("../models/Service");
 
 const clean = (v) => String(v || "").trim();
 const keyOf = (v) => clean(v).toLowerCase();
+const byName = (a, b) => a.name.localeCompare(b.name);
 
-// category _id -> category name (read-only, admin-owned collection)
-const getCategoryNames = async () => {
-  const rows = await mongoose.connection.db
-    .collection("categories")
-    .find({}, { projection: { name: 1 } })
-    .toArray();
-
-  const map = new Map();
-  rows.forEach((row) => map.set(String(row._id), clean(row.name)));
-  return map;
-};
-
-// Builds [{ name: "Air Conditioning", services: ["AC Repair", "AC Maintenance"] }]
-// Uses service.requiredSkills when admin has filled it, otherwise the category name.
-const getSkillCatalog = async () => {
-  const [services, categoryNames] = await Promise.all([
+// Internal: [{ id, name, services:[{ id, name, requiredSkills }] }] grouped by CATEGORY
+const loadCatalog = async () => {
+  const [categories, services] = await Promise.all([
+    mongoose.connection.db
+      .collection("categories")
+      .find({ status: { $ne: "Inactive" } }, { projection: { name: 1 } })
+      .toArray(),
     Service.find({ status: { $ne: "Inactive" } })
       .select("name category requiredSkills")
       .lean(),
-    getCategoryNames(),
   ]);
 
-  const bySkill = new Map(); // lowercase skill -> { name, services:Set }
-
-  services.forEach((service) => {
-    const fromService = (service.requiredSkills || []).map(clean).filter(Boolean);
-    const fallback = clean(categoryNames.get(String(service.category)));
-    const skills = fromService.length ? fromService : fallback ? [fallback] : [];
-
-    skills.forEach((skillName) => {
-      const key = keyOf(skillName);
-      if (!bySkill.has(key)) bySkill.set(key, { name: skillName, services: new Set() });
-      bySkill.get(key).services.add(clean(service.name));
+  const groups = new Map();
+  categories.forEach((category) => {
+    groups.set(String(category._id), {
+      id: String(category._id),
+      name: clean(category.name),
+      services: [],
     });
   });
 
-  return [...bySkill.values()]
-    .map((entry) => ({
-      name: entry.name,
-      services: [...entry.services].sort((a, b) => a.localeCompare(b)),
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  services.forEach((service) => {
+    const group = groups.get(String(service.category));
+    if (!group) return;
+
+    group.services.push({
+      id: String(service._id),
+      name: clean(service.name),
+      requiredSkills: (service.requiredSkills || []).map(clean).filter(Boolean),
+    });
+  });
+
+  return [...groups.values()]
+    .filter((group) => group.name && group.services.length > 0)
+    .map((group) => ({ ...group, services: group.services.sort(byName) }))
+    .sort(byName);
 };
 
-// Case-insensitive lookup used by registration validation
-const findSkill = async (input) => {
-  const wanted = keyOf(input);
-  if (!wanted) return null;
-  const catalog = await getSkillCatalog();
-  return catalog.find((skill) => keyOf(skill.name) === wanted) || null;
+// Public (GET /api/skills): [{ id, name, services:[{ id, name }] }]
+const getSkillCatalog = async () => {
+  const catalog = await loadCatalog();
+
+  return catalog.map((group) => ({
+    id: group.id,
+    name: group.name,
+    services: group.services.map(({ id, name }) => ({ id, name })),
+  }));
 };
 
-module.exports = { getSkillCatalog, findSkill };
+// Registration check: every ticked service must exist. The employee may tick services in
+// several categories. Returns { categories:[String], services:[{ id, name }], skills:[String] } or { error }.
+const resolveSelection = async (serviceIds) => {
+  const ids = [...new Set((Array.isArray(serviceIds) ? serviceIds : []).map(String))];
+
+  if (ids.length === 0) return { error: "Tick at least one service you can do" };
+
+  const catalog = await loadCatalog();
+  const picked = [];
+  const categories = [];
+
+  catalog.forEach((group) => {
+    const inGroup = group.services.filter((service) => ids.includes(service.id));
+    if (inGroup.length > 0) {
+      categories.push(group.name);
+      picked.push(...inGroup);
+    }
+  });
+
+  if (picked.length !== ids.length) {
+    return { error: "One or more selected services are not available" };
+  }
+
+  const skills = new Map();
+  picked.forEach((service) => {
+    const names = service.requiredSkills.length ? service.requiredSkills : [service.name];
+    names.forEach((name) => skills.set(keyOf(name), name));
+  });
+
+  return {
+    categories,
+    services: picked.map(({ id, name }) => ({ id, name })),
+    skills: [...skills.values()],
+  };
+};
+
+module.exports = { getSkillCatalog, resolveSelection };

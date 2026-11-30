@@ -1,10 +1,22 @@
-// Employee self-registration. POST /registrations (multipart): details, password, ONE skill
-// (name from GET /skills = the admin's service skills), NIC front/back and profile photo. The account stays inactive until an
+// Employee self-registration. POST /registrations (multipart): details, password, his skills,
+// NIC front/back and profile photo. Skills = work groups from GET /skills (the admin's categories);
+// he ticks every group he works in, and gets the services inside those groups. The account stays inactive until an
 // admin activates it. Same validation rules as the backend registrationController.
 
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { LuCheck } from "react-icons/lu";
+import {
+  LuBriefcase,
+  LuBug,
+  LuCar,
+  LuCheck,
+  LuDroplets,
+  LuPlug,
+  LuSnowflake,
+  LuSparkles,
+  LuWrench,
+  LuZap,
+} from "react-icons/lu";
 import api from "../../services/api";
 import { isValidEmail } from "../../utils/validators";
 import AuthShell from "../../components/auth/AuthShell";
@@ -26,7 +38,6 @@ const emptyForm = {
   phone: "",
   address: "",
   nicNumber: "",
-  skill: "",
   password: "",
   confirmPassword: "",
 };
@@ -41,14 +52,27 @@ function SectionTitle({ children }) {
   );
 }
 
-// One skill per employee. Each card shows the skill and the jobs it covers,
-// so the employee can see exactly what work he will receive.
-function SkillPicker({ skills, value, onChange, loading, failed, onRetry }) {
+// Small icon per work group (matched by words in the category name; falls back to a briefcase).
+function groupIcon(name) {
+  const n = name.toLowerCase();
+  if (n.includes("air") || n.includes("cool")) return LuSnowflake;
+  if (n.includes("clean")) return LuSparkles;
+  if (n.includes("plumb")) return LuDroplets;
+  if (n.includes("electr") || n.includes("secur")) return LuZap;
+  if (n.includes("pest") || n.includes("garden")) return LuBug;
+  if (n.includes("appliance")) return LuPlug;
+  if (n.includes("auto") || n.includes("car")) return LuCar;
+  if (n.includes("handy") || n.includes("carpent") || n.includes("paint")) return LuWrench;
+  return LuBriefcase;
+}
+
+// One card per work group. The WHOLE card is the checkbox; he ticks every group he works in.
+function SkillPicker({ skills, selectedIds, onToggle, loading, failed, onRetry }) {
   if (loading) {
     return (
       <div className="grid gap-3 sm:grid-cols-2" role="status" aria-label="Loading skills">
-        <div className="h-20 animate-pulse rounded-xl bg-elevated/60" />
-        <div className="h-20 animate-pulse rounded-xl bg-elevated/60" />
+        <div className="h-36 animate-pulse rounded-2xl bg-elevated/60" />
+        <div className="h-36 animate-pulse rounded-2xl bg-elevated/60" />
       </div>
     );
   }
@@ -77,36 +101,65 @@ function SkillPicker({ skills, value, onChange, loading, failed, onRetry }) {
   }
 
   return (
-    <div role="radiogroup" aria-label="Your skill" className="grid gap-3 sm:grid-cols-2">
-      {skills.map((skill) => {
-        const selected = value === skill.name;
+    <div className="grid gap-3 sm:grid-cols-2">
+      {skills.map((group) => {
+        const checked = selectedIds.includes(group.id);
+        const Icon = groupIcon(group.name);
+        const count = group.services.length;
 
         return (
           <label
-            key={skill.name}
-            className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition ${
-              selected
+            key={group.id}
+            className={`flex h-full cursor-pointer flex-col gap-4 rounded-2xl border p-4 transition focus-within:ring-2 focus-within:ring-primary/60 ${
+              checked
                 ? "border-primary bg-primary/10"
-                : "border-line bg-surface hover:bg-elevated"
+                : "border-line bg-surface hover:bg-elevated/60"
             }`}
           >
             <input
-              type="radio"
-              name="skill"
-              value={skill.name}
-              checked={selected}
-              onChange={() => onChange(skill.name)}
-              className="mt-1 h-4 w-4 shrink-0 accent-primary"
+              type="checkbox"
+              checked={checked}
+              onChange={() => onToggle(group.id)}
+              className="sr-only"
             />
 
-            <span className="min-w-0">
-              <span className="block text-sm font-semibold text-ink">{skill.name}</span>
-              {skill.services.length > 0 && (
-                <span className="mt-1 block text-xs leading-5 text-muted">
-                  {skill.services.join(" · ")}
+            <div className="flex items-start justify-between">
+              <span
+                className={`flex h-11 w-11 items-center justify-center rounded-xl transition ${
+                  checked ? "bg-primary text-white" : "bg-elevated text-primary"
+                }`}
+              >
+                <Icon size={20} />
+              </span>
+
+              <span
+                className={`flex h-6 w-6 items-center justify-center rounded-md border transition ${
+                  checked
+                    ? "border-primary bg-primary text-white"
+                    : "border-line text-transparent"
+                }`}
+              >
+                <LuCheck size={14} strokeWidth={3} />
+              </span>
+            </div>
+
+            <div>
+              <p className="text-sm font-semibold text-ink">{group.name}</p>
+              <p className="mt-0.5 text-xs text-muted">
+                {count} {count === 1 ? "service" : "services"}
+              </p>
+            </div>
+
+            <div className="mt-auto flex flex-wrap gap-1.5">
+              {group.services.map((service) => (
+                <span
+                  key={service.id}
+                  className="rounded-md bg-elevated/70 px-2 py-0.5 text-[11px] text-muted"
+                >
+                  {service.name}
                 </span>
-              )}
-            </span>
+              ))}
+            </div>
           </label>
         );
       })}
@@ -118,6 +171,7 @@ function Register() {
   const [form, setForm] = useState(emptyForm);
   const [images, setImages] = useState(emptyImages);
 
+  const [selectedGroups, setSelectedGroups] = useState([]); // ticked work-group (category) ids
   const [skills, setSkills] = useState([]);
   const [loadingSkills, setLoadingSkills] = useState(true);
   const [skillsFailed, setSkillsFailed] = useState(false);
@@ -125,7 +179,7 @@ function Register() {
   const [error, setError] = useState("");
   const [submitted, setSubmitted] = useState("");
 
-  // Skill list = the skills the admin's services require (GET /api/skills).
+  // Skill groups + their services (GET /api/skills).
   const loadSkills = useCallback(async () => {
     setLoadingSkills(true);
     setSkillsFailed(false);
@@ -151,6 +205,13 @@ function Register() {
     setImages((prev) => ({ ...prev, [name]: file }));
   };
 
+  const toggleGroup = (id) =>
+    setSelectedGroups((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+
+  // Ticked groups -> every service inside them (this list is what the server receives)
+  const chosenGroups = skills.filter((group) => selectedGroups.includes(group.id));
+  const serviceIds = chosenGroups.flatMap((group) => group.services.map((service) => service.id));
+
   const fail = (message) => {
     setError(message);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -175,7 +236,7 @@ function Register() {
     }
     if (!phoneRegex.test(phone)) return fail("Please enter a valid phone number (9-15 digits).");
     if (!nicRegex.test(nicNumber)) return fail("Please enter a valid NIC number.");
-    if (!form.skill) return fail("Please select your skill.");
+    if (serviceIds.length === 0) return fail("Select at least one skill.");
     if (form.password.length < 8) return fail("Password must be at least 8 characters.");
     if (form.password !== form.confirmPassword) return fail("Passwords do not match.");
     if (!images.nicFrontImage || !images.nicBackImage || !images.profilePhoto) {
@@ -189,7 +250,7 @@ function Register() {
     formData.append("phone", phone);
     formData.append("address", address);
     formData.append("nicNumber", nicNumber);
-    formData.append("skill", form.skill);
+    formData.append("services", JSON.stringify(serviceIds));
     formData.append("password", form.password);
     formData.append("nicFrontImage", images.nicFrontImage);
     formData.append("nicBackImage", images.nicBackImage);
@@ -204,6 +265,7 @@ function Register() {
           "Registration submitted. You will be able to sign in after admin approval."
       );
       setForm(emptyForm);
+      setSelectedGroups([]);
       setImages(emptyImages);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
@@ -300,18 +362,25 @@ function Register() {
           />
         </div>
 
-        <SectionTitle>Your skill</SectionTitle>
+        <SectionTitle>Your skills</SectionTitle>
         <p className="-mt-3 text-sm leading-6 text-muted">
-          Choose the work you do. You will receive jobs for this skill.
+          Select every kind of work you do. You will receive jobs for the selected skills only.
         </p>
         <SkillPicker
           skills={skills}
-          value={form.skill}
-          onChange={setField("skill")}
+          selectedIds={selectedGroups}
+          onToggle={toggleGroup}
           loading={loadingSkills}
           failed={skillsFailed}
           onRetry={loadSkills}
         />
+        {chosenGroups.length > 0 && (
+          <p className="-mt-3 text-xs text-muted">
+            {chosenGroups.length} {chosenGroups.length === 1 ? "skill" : "skills"} selected
+            {" · "}
+            {serviceIds.length} {serviceIds.length === 1 ? "service" : "services"}
+          </p>
+        )}
 
         <SectionTitle>Account password</SectionTitle>
         <div className="grid gap-5 sm:grid-cols-2">

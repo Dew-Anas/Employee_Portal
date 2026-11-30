@@ -48,11 +48,23 @@ const employeeProfileSchema = new mongoose.Schema(
       uppercase: true,
     },
 
-    // Skill chosen at registration (a name from the services' requiredSkills, e.g. "AC Service").
+    // Main skill group (first category the employee ticked, e.g. "Air Conditioning").
     skill: {
       type: String,
       trim: true,
     },
+
+    // Every category the employee has ticked services in.
+    skillGroups: [{ type: String, trim: true }],
+
+    // Services the employee ticked as "I can do this" (all inside the skill group above).
+    services: [
+      {
+        service: { type: mongoose.Schema.Types.ObjectId, ref: "Service" },
+        name: { type: String, trim: true },
+        _id: false,
+      },
+    ],
 
     // OLD field: category chosen before the skill list existed. Kept optional so older records stay valid.
     skillCategory: {

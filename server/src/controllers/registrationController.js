@@ -1,8 +1,10 @@
 // TEMP-DB: Writes to the shared `users` collection (owner: Dev_B / admin) so the
 // admin Users page shows the registration, plus our own `employeeprofiles` collection
 // (NIC, photos, address). Employee stays inactive until admin activates the account.
-// SKILL: one skill per employee (lead rule). The skill name comes from the admin's services
-// (requiredSkills), so admin assign matches it exactly. See utils/skillCatalog.js.
+// SKILLS: the employee ticks every service he can do (one or many, across categories).
+// users.skills = skills of the ticked services (requiredSkills, or the service name when admin left it empty),
+// so admin assign matches. The ticked services are also saved in employeeprofiles.services.
+// See utils/skillCatalog.js.
 // TODO(merge): Dev_B should add address / nicNumber / profile fields to their User schema
 // if admin needs to see them.
 
@@ -10,7 +12,7 @@ const bcrypt = require("bcryptjs");
 const EmployeeProfile = require("../models/EmployeeProfile");
 const User = require("../models/User");
 const { isValidEmail } = require("../utils/validators");
-const { findSkill } = require("../utils/skillCatalog");
+const { resolveSelection } = require("../utils/skillCatalog");
 
 const nicRegex = /^(\d{9}[VvXx]|\d{12})$/;
 const phoneRegex = /^\+?\d{9,15}$/;
@@ -34,7 +36,15 @@ const submitRegistration = async (req, res) => {
     const phone = clean(b.phone).replace(/\s/g, "");
     const address = clean(b.address);
     const nicNumber = clean(b.nicNumber).toUpperCase();
-    const skillInput = clean(b.skill);
+
+    // Ticked services arrive as a JSON array of service ids (multipart form field)
+    let serviceIds = [];
+    try {
+      const parsed = JSON.parse(b.services || "[]");
+      if (Array.isArray(parsed)) serviceIds = parsed;
+    } catch {
+      serviceIds = [];
+    }
     const password = typeof b.password === "string" ? b.password : "";
 
     // 1. Required fields
@@ -78,13 +88,11 @@ const submitRegistration = async (req, res) => {
       });
     }
 
-    // 7. Skill must be one of the skills the admin's services require.
-    //    The exact catalog name is saved, so admin assign (skills vs requiredSkills) matches.
-    const skillEntry = await findSkill(skillInput);
-    if (!skillEntry) {
-      return res.status(400).json({ success: false, message: "Please select a valid skill" });
+    // 7. Ticked services must be valid (same data the Register page showed)
+    const selection = await resolveSelection(serviceIds);
+    if (selection.error) {
+      return res.status(400).json({ success: false, message: selection.error });
     }
-    const skill = skillEntry.name;
 
     // 8. Duplicates
     const userExists = await User.exists({ email });
@@ -110,7 +118,7 @@ const submitRegistration = async (req, res) => {
       phone,
       password: hashedPassword,
       role: "employee",
-      skills: [skill],
+      skills: selection.skills,
       isActive: false,
     });
 
@@ -123,7 +131,12 @@ const submitRegistration = async (req, res) => {
         phone,
         address,
         nicNumber,
-        skill,
+        skill: selection.categories[0],
+        skillGroups: selection.categories,
+        services: selection.services.map((service) => ({
+          service: service.id,
+          name: service.name,
+        })),
         nicFrontImage: toImage(files.nicFrontImage[0]),
         nicBackImage: toImage(files.nicBackImage[0]),
         profilePhoto: toImage(files.profilePhoto[0]),

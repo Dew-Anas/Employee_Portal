@@ -7,7 +7,9 @@
 // EXTRA: each job carries `response` ("Accepted" | "Declined" | null) and `respondedAt` from assignmentresponses.
 // TODO(confirm): final Booking model + status values (lead). Status is normalised for the UI.
 // TODO(confirm): preferredTime is combined with preferredDate in the SERVER's local time zone.
-// TODO(confirm): requestedTasks = Booking.tasks titles; additionalRequirements = ServiceRequest.description + Booking.notes.
+// TODO(confirm): requestedTasks = Booking.tasks titles; additionalRequirements = Booking.notes (admin's extra note).
+// CUSTOMER REQUEST (read-only): customerRequest = { description, images[] } from the ServiceRequest (the customer's own words + photos).
+// PRICE (read-only): price = Quotation.amount. Sent ONLY after the employee accepted (or the job is already running/done).
 // Employee sees only these statuses: Assigned (= Pending in the portal), In Progress, Completed.
 
 const mongoose = require("mongoose");
@@ -74,9 +76,12 @@ const toJobDTO = (booking, answer) => {
     ? `${customer.firstName || ""} ${customer.lastName || ""}`.trim()
     : "Customer";
 
-  const additionalRequirements = [request?.description, booking.notes]
-    .filter(Boolean)
-    .join("\n\n");
+  const status = canonicalStatus(booking.status);
+
+  // The employee may see the price only after he accepted the job.
+  const priceUnlocked =
+    answer?.response === "Accepted" || status === "In Progress" || status === "Completed";
+  const amount = booking.quotation?.amount;
 
   return {
     id: booking._id.toString(),
@@ -88,11 +93,16 @@ const toJobDTO = (booking, answer) => {
     address: booking.address || request?.address || "",
     scheduledAt: toScheduledAt(booking),
     scheduledEnd: booking.scheduledEnd || null,
-    status: canonicalStatus(booking.status),
+    status,
     response: answer?.response || null,
     respondedAt: answer?.respondedAt || null,
     requestedTasks: (booking.tasks || []).map((task) => task.title),
-    additionalRequirements,
+    additionalRequirements: booking.notes || "",
+    customerRequest: {
+      description: request?.description || "",
+      images: Array.isArray(request?.images) ? request.images : [],
+    },
+    price: priceUnlocked && typeof amount === "number" ? amount : null,
   };
 };
 
