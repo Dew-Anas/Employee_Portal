@@ -132,6 +132,8 @@ const submitRegistration = async (req, res) => {
         address,
         nicNumber,
         skill: selection.categories[0],
+        // The admin approval screen reads skillCategory (Skill column + Employee ID), so always set it.
+        skillCategory: selection.categoryIds[0],
         skillGroups: selection.categories,
         services: selection.services.map((service) => ({
           service: service.id,

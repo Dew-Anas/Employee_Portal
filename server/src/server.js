@@ -23,6 +23,9 @@ const completionRoutes = require("./routes/completionRoutes");
 
 const employeeJobRoutes = require("./routes/employeeJobRoutes");
 
+//invoice route
+const employeeInvoiceRoutes = require("./routes/employeeInvoiceRoutes");
+
 dotenv.config();
 
 const app = express();
@@ -72,6 +75,9 @@ app.use("/api/notes", jobNoteRoutes);
 app.use("/api/completion", completionRoutes);
 
 app.use("/api/employee", employeeJobRoutes);
+
+// Read-only invoices of the logged-in employee's own jobs
+app.use("/api/invoices", employeeInvoiceRoutes);
 
 // Server Port
 const PORT = process.env.PORT || 5000;

@@ -62,7 +62,7 @@ const getSkillCatalog = async () => {
 };
 
 // Registration check: every ticked service must exist. The employee may tick services in
-// several categories. Returns { categories:[String], services:[{ id, name }], skills:[String] } or { error }.
+// several categories. Returns { categories:[String], categoryIds:[String], services:[{ id, name }], skills:[String] } or { error }.
 const resolveSelection = async (serviceIds) => {
   const ids = [...new Set((Array.isArray(serviceIds) ? serviceIds : []).map(String))];
 
@@ -71,11 +71,13 @@ const resolveSelection = async (serviceIds) => {
   const catalog = await loadCatalog();
   const picked = [];
   const categories = [];
+  const categoryIds = [];
 
   catalog.forEach((group) => {
     const inGroup = group.services.filter((service) => ids.includes(service.id));
     if (inGroup.length > 0) {
       categories.push(group.name);
+      categoryIds.push(group.id);
       picked.push(...inGroup);
     }
   });
@@ -92,6 +94,7 @@ const resolveSelection = async (serviceIds) => {
 
   return {
     categories,
+    categoryIds,
     services: picked.map(({ id, name }) => ({ id, name })),
     skills: [...skills.values()],
   };

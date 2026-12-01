@@ -1,9 +1,13 @@
+// client/src/components/layout/EmployeeNavigation.jsx
+// WHY: Main navigation of the employee portal. Sidebar on desktop (lg+), bottom bar on phones/tablets.
+// TABS: Dashboard, Assignments, Attendance, Invoices (read-only), Profile. Add a tab = add one item to navigationItems.
 
 import { NavLink } from "react-router-dom";
 import {
   LuLayoutDashboard,
   LuClipboardList,
   LuClock,
+  LuReceiptText,
   LuUserRound,
 } from "react-icons/lu";
 import { useTheme } from "../../context/ThemeContext";
@@ -32,6 +36,11 @@ function EmployeeNavigation() {
       label: "Attendance",
       path: "/attendance",
       icon: LuClock,
+    },
+    {
+      label: "Invoices",
+      path: "/invoices",
+      icon: LuReceiptText,
     },
     {
       label: "Profile",
@@ -106,7 +115,7 @@ function EmployeeNavigation() {
       {/* Mobile bottom navigation */}
       <nav
         aria-label="Employee navigation"
-        className="fixed inset-x-0 bottom-0 z-50 border-t border-line bg-surface px-2 pb-[max(8px,env(safe-area-inset-bottom))] pt-2 lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-50 border-t border-line bg-surface px-1 pb-[max(8px,env(safe-area-inset-bottom))] pt-2 lg:hidden"
       >
         <div className="mx-auto flex max-w-lg items-center justify-around">
           {navigationItems.map((item) => {
@@ -130,7 +139,7 @@ function EmployeeNavigation() {
                       strokeWidth={isActive ? 2.2 : 1.8}
                     />
                     <span
-                      className={`text-[10px] ${
+                      className={`max-w-full truncate text-[10px] ${
                         isActive ? "font-bold" : "font-medium"
                       }`}
                     >
