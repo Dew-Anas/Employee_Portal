@@ -1,94 +1,123 @@
+// server/src/controllers/checklistController.js
+// WHY: The admin's work instructions (booking.tasks) become tick-boxes for the employee. Admin sees the ticks.
+// ROUTES: GET /api/checklists/:bookingId and PUT /api/checklists/item/:itemId (routes/checklistRoutes.js; protect + employeeOnly)
+// HOW: first time the accepted employee opens the job, one checklistitems row per booking.task is created (read from the booking, never changed there).
+// RULES: rows are created only after the employee ACCEPTED the job; ticking is allowed only while the job is In Progress.
+// ADMIN: Dev_B's progressService reads checklistitems (booking, title, essential, order, status, completedAt).
 
 const mongoose = require("mongoose");
 
 const ChecklistItem = require("../models/ChecklistItem");
-
+const Booking = require("../models/Booking");
+const AssignmentResponse = require("../models/AssignmentResponse");
 const logAudit = require("../utils/logAudit");
+const { canonicalStatus } = require("../utils/bookingStatus");
 
-// Get all checklist items for a specific booking.
+// Create this employee's checklist rows from the booking's tasks (only if allowed and none exist yet).
+const createFromBookingTasks = async (bookingId, employeeId) => {
+  // Only the assigned employee's own booking.
+  const booking = await Booking.findOne({ _id: bookingId, employee: employeeId })
+    .select("tasks status")
+    .lean();
 
-const getChecklist = async(req,res)=>{
-    try{
-        // Get booking ID from the URL.
-    const { bookingId } = req.params;
+  if (!booking || !Array.isArray(booking.tasks) || booking.tasks.length === 0) return;
 
-     // Check whether the booking ID is valid.
+  // Rows are made only after Accept (or when the job is already running / done).
+  const answer = await AssignmentResponse.findOne({ booking: bookingId, employee: employeeId }).lean();
+  const status = canonicalStatus(booking.status);
+  const allowed = answer?.response === "Accepted" || status === "In Progress" || status === "Completed";
 
-     if(!mongoose.isValidObjectId(bookingId)) {
-        return res.status(400).json({
-            success:false,
-            message:"Invalid booking id",
-        });
-     }
+  if (!allowed) return;
 
-     // Find checklist items for this booking and employee.
-     const checklist = await ChecklistItem.find({
-        booking:bookingId,
-        employee:req.user._id,
-     }).sort({order:1});
+  const operations = booking.tasks
+    .filter((task) => task && task.title)
+    .map((task, index) => ({
+      updateOne: {
+        filter: { booking: bookingId, employee: employeeId, order: index },
+        update: {
+          $setOnInsert: {
+            title: String(task.title).trim(),
+            essential: !!task.essential,
+            status: "Pending",
+            completedAt: null,
+          },
+        },
+        upsert: true,
+      },
+    }));
 
-     // Send checklist items to the frontend.
-     return res.json({
-        success:true,
-        checklist,
-     });
+  if (operations.length === 0) return;
 
-    }catch(err){
-        // Print the error in the server terminal.
-
-        console.error("getChecklist error:", err.message);
-
-        // Send an error response to the frontend.
-
-        return res.status(500).json({
-            success:false,
-            message:"Failed to load checklist",
-        });
-    }
+  try {
+    await ChecklistItem.bulkWrite(operations, { ordered: false });
+  } catch (err) {
+    // 11000 = another request created the same rows a moment ago. That is fine.
+    if (err.code !== 11000 && !String(err.message).includes("E11000")) throw err;
+  }
 };
 
-            // Update the status of one checklist item.
+// GET /api/checklists/:bookingId
+const getChecklist = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+
+    if (!mongoose.isValidObjectId(bookingId)) {
+      return res.status(400).json({ success: false, message: "Invalid booking id" });
+    }
+
+    const find = () =>
+      ChecklistItem.find({ booking: bookingId, employee: req.user._id }).sort({ order: 1 });
+
+    let checklist = await find();
+
+    if (checklist.length === 0) {
+      await createFromBookingTasks(bookingId, req.user._id);
+      checklist = await find();
+    }
+
+    return res.json({ success: true, checklist });
+  } catch (err) {
+    console.error("getChecklist error:", err.message);
+
+    return res.status(500).json({ success: false, message: "Failed to load checklist" });
+  }
+};
+
+// PUT /api/checklists/item/:itemId   body: { status: "Pending" | "Completed" }
 const updateChecklistItem = async (req, res) => {
   try {
-    // Get checklist item ID from the URL.
     const { itemId } = req.params;
-
-    // Get the new status from the request body.
     const { status } = req.body;
 
-    // Check whether the item ID is valid.
     if (!mongoose.isValidObjectId(itemId)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid checklist item id",
-      });
+      return res.status(400).json({ success: false, message: "Invalid checklist item id" });
     }
 
-    // Only allow these two checklist statuses.
     if (!["Pending", "Completed"].includes(status)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid checklist status",
-      });
+      return res.status(400).json({ success: false, message: "Invalid checklist status" });
     }
 
-    // Find the item belonging to this employee and update it.
-    
-    // Find the item first so we know its old status.
-    const existingItem = await ChecklistItem.findOne({
-      _id: itemId,
-      employee: req.user._id,
-    });
+    // Only this employee's own item.
+    const existingItem = await ChecklistItem.findOne({ _id: itemId, employee: req.user._id });
 
-    // Check whether the item belongs to this employee.
     if (!existingItem) {
-      return res.status(404).json({
+      return res.status(404).json({ success: false, message: "Checklist item not found" });
+    }
+
+    // Ticking is allowed only while the work is running.
+    const booking = await Booking.findById(existingItem.booking).select("status").lean();
+    const jobStatus = canonicalStatus(booking?.status);
+
+    if (jobStatus !== "In Progress") {
+      return res.status(409).json({
         success: false,
-        message: "Checklist item not found",
+        message:
+          jobStatus === "Completed"
+            ? "This job is already completed."
+            : "Start the work before ticking tasks.",
       });
     }
 
-    // Avoid duplicate updates and audit logs.
     if (existingItem.status === status) {
       return res.json({
         success: true,
@@ -97,17 +126,13 @@ const updateChecklistItem = async (req, res) => {
       });
     }
 
-    // Store the old status before updating.
     const oldStatus = existingItem.status;
 
-    // Update the item.
     existingItem.status = status;
-    existingItem.completedAt =
-      status === "Completed" ? new Date() : null;
+    existingItem.completedAt = status === "Completed" ? new Date() : null;
 
     const updatedItem = await existingItem.save();
 
-    // Create audit record.
     await logAudit({
       user: req.user._id,
       module: "Checklist",
@@ -117,27 +142,16 @@ const updateChecklistItem = async (req, res) => {
       newValue: status,
     });
 
-
-    // Send the updated checklist item to the frontend.
     return res.json({
       success: true,
       message: "Checklist updated successfully",
       checklistItem: updatedItem,
     });
   } catch (err) {
-    // Print the error in the server terminal.
     console.error("updateChecklistItem error:", err.message);
 
-    // Send an error response to the frontend.
-    return res.status(500).json({
-      success: false,
-      message: "Failed to update checklist",
-    });
+    return res.status(500).json({ success: false, message: "Failed to update checklist" });
   }
 };
 
-            // Export controller functions so routes can use them.
-            module.exports = {
-            getChecklist,
-            updateChecklistItem,
-            };
+module.exports = { getChecklist, updateChecklistItem };

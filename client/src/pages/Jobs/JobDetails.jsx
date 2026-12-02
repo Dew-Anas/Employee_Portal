@@ -8,7 +8,8 @@
 // CONTACT: customer name / phone / address come from the job (server reads booking, else the service request).
 //          "Open in Maps" and "Call customer" unlock after the employee accepts (one switch: contactUnlocked).
 // CUSTOMER REQUEST: the customer's own description + photos (job.customerRequest), read-only.
-// PRICE: job.price (quotation amount). The server sends it only after Accept; the page reloads the job after Accept.
+// TASKS: the admin's instructions are tick-boxes (checklistitems). Ticking is allowed only while In Progress; admin sees the ticks.
+// PRICE: job.price (quotation amount the customer agreed to). Shown before and after Accept.
 
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -36,6 +37,7 @@ import {
 import api from "../../services/api";
 import { getPhotos } from "../../services/photoService";
 import { getCompletionGate } from "../../services/completionService";
+import { getChecklist, updateChecklistItem } from "../../services/checklistService";
 
 import PhotoUploader from "../../components/photos/PhotoUploader";
 import NotesPanel from "../../components/notes/NotesPanel";
@@ -159,6 +161,146 @@ function ActionButton({ href, icon: Icon, children, disabled = false, external =
       <Icon size={17} />
       {children}
     </a>
+  );
+}
+
+// The admin's work instructions as tick-boxes. Before Accept they are a plain read-only list.
+// enabled = the job is accepted (real data), so the tasks are loaded from the server.
+// canTick = the work is In Progress (the server enforces this too).
+function InstructionList({ job, bookingId, enabled, canTick }) {
+  const [items, setItems] = useState(null);
+  const [error, setError] = useState("");
+  const [busyId, setBusyId] = useState("");
+
+  useEffect(() => {
+    if (!enabled) return undefined;
+
+    let cancelled = false;
+
+    getChecklist(bookingId)
+      .then((data) => {
+        if (!cancelled) setItems(data.checklist || []);
+      })
+      .catch((err) => {
+        console.error("Failed to load tasks:", err);
+        if (!cancelled) setItems([]);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, bookingId]);
+
+  const toggle = async (item) => {
+    if (!canTick || busyId) return;
+
+    const next = item.status === "Completed" ? "Pending" : "Completed";
+
+    setError("");
+    setBusyId(item._id);
+    setItems((list) => list.map((row) => (row._id === item._id ? { ...row, status: next } : row)));
+
+    try {
+      const data = await updateChecklistItem(item._id, next);
+      setItems((list) => list.map((row) => (row._id === item._id ? data.checklistItem : row)));
+    } catch (err) {
+      console.error("Failed to update task:", err);
+
+      // Put the old state back.
+      setItems((list) => list.map((row) => (row._id === item._id ? item : row)));
+      setError(err.response?.data?.message || "Unable to update this task. Please try again.");
+    } finally {
+      setBusyId("");
+    }
+  };
+
+  const tasks = job.requestedTasks || [];
+  const tickable = enabled && items && items.length > 0;
+  const done = tickable ? items.filter((item) => item.status === "Completed").length : 0;
+
+  const subtitle = !tickable
+    ? "Sent by admin. Accept the job to tick tasks off."
+    : canTick
+      ? "Tick each task as you finish it. Admin can see your progress."
+      : job.status === "Completed"
+        ? "All work is finished. Tasks are locked."
+        : "Start the work to tick tasks off.";
+
+  return (
+    <Card title="Work instructions" subtitle={subtitle}>
+      {tasks.length === 0 && !tickable && !job.additionalRequirements && (
+        <p className="text-sm text-muted">No instructions were provided for this job.</p>
+      )}
+
+      {tickable ? (
+        <>
+          <p className="mb-3 font-mono text-xs text-muted">
+            {done} of {items.length} done
+          </p>
+
+          <ul className="space-y-2">
+            {items.map((item) => {
+              const checked = item.status === "Completed";
+
+              return (
+                <li key={item._id}>
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={checked}
+                    onClick={() => toggle(item)}
+                    disabled={!canTick || busyId === item._id}
+                    className={`flex w-full items-start gap-3 rounded-xl border p-3 text-left text-sm transition ${
+                      checked ? "border-teal/40 bg-teal/5" : "border-line bg-elevated/40"
+                    } ${canTick ? "hover:border-primary/60" : "cursor-not-allowed opacity-70"}`}
+                  >
+                    <span
+                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
+                        checked ? "border-teal bg-teal text-white" : "border-line"
+                      }`}
+                    >
+                      {checked && <LuCheck size={13} />}
+                    </span>
+
+                    <span className={checked ? "text-muted line-through" : "text-ink"}>
+                      {item.title}
+                      {item.essential && (
+                        <span className="ml-2 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary no-underline">
+                          Essential
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      ) : (
+        <div className="space-y-2">
+          {tasks.map((task, index) => (
+            <p
+              key={index}
+              className="rounded-xl border border-line bg-elevated/40 p-3 text-sm text-ink"
+            >
+              {task}
+            </p>
+          ))}
+        </div>
+      )}
+
+      {error && (
+        <p role="alert" className="mt-3 text-sm text-red-400">
+          {error}
+        </p>
+      )}
+
+      {job.additionalRequirements && (
+        <p className="mt-3 whitespace-pre-wrap rounded-xl border border-line bg-elevated/40 p-3 text-sm text-muted">
+          {job.additionalRequirements}
+        </p>
+      )}
+    </Card>
   );
 }
 
@@ -289,8 +431,6 @@ function JobDetails() {
       setResponse(answer);
       setShowDeclineBox(false);
 
-      // Reload so the price (sent only after Accept) appears.
-      if (answer === "Accepted") await loadJob();
     } catch (error) {
       console.error("Failed to send response:", error);
 
@@ -523,15 +663,12 @@ function JobDetails() {
                 <div className="flex items-start gap-3">
                   <LuBanknote className="mt-0.5 shrink-0 text-muted" size={18} />
                   <div className="min-w-0">
-                    <dt className="text-xs text-muted">Service price</dt>
-                    <dd className="font-medium text-ink">
+                    <dt className="text-xs text-muted">Agreed price</dt>
+                    <dd className="font-semibold text-ink">
                       {typeof job.price === "number" ? (
                         formatPrice(job.price)
                       ) : (
-                        <span className="inline-flex items-center gap-1.5 font-normal text-muted">
-                          <LuLock size={13} />
-                          Shown after you accept
-                        </span>
+                        <span className="font-normal text-muted">Price not available</span>
                       )}
                     </dd>
                   </div>
@@ -680,32 +817,13 @@ function JobDetails() {
               )}
             </Card>
 
-            {/* Work instructions (read-only) */}
-            <Card title="Work instructions" subtitle="Sent by admin. Read only.">
-              {(job.requestedTasks || []).length === 0 &&
-                !job.additionalRequirements && (
-                  <p className="text-sm text-muted">
-                    No instructions were provided for this job.
-                  </p>
-                )}
-
-              <div className="space-y-2">
-                {(job.requestedTasks || []).map((task, index) => (
-                  <p
-                    key={index}
-                    className="rounded-xl border border-line bg-elevated/40 p-3 text-sm text-ink"
-                  >
-                    {task}
-                  </p>
-                ))}
-              </div>
-
-              {job.additionalRequirements && (
-                <p className="mt-3 whitespace-pre-wrap rounded-xl border border-line bg-elevated/40 p-3 text-sm text-muted">
-                  {job.additionalRequirements}
-                </p>
-              )}
-            </Card>
+            {/* Work instructions: tick-boxes the admin can see */}
+            <InstructionList
+              job={job}
+              bookingId={bookingId}
+              enabled={!USING_DEMO_DATA && accepted}
+              canTick={workStatus === "In Progress"}
+            />
 
             {/* Accept / Decline (only while Assigned and not answered) */}
             {workStatus === "Assigned" && !response && (

@@ -1,24 +1,16 @@
+// client/src/services/checklistService.js
+// WHY: Load the job's tasks and tick / untick one. The shared Axios instance adds the employee's token.
 
-// Import the shared Axios instance.
-// It automatically attaches the employee's JWT token.
 import api from "./api";
 
-// GET /api/checklists/:bookingId
-// Load checklist items for a specific booking.
+// GET /api/checklists/:bookingId  ->  { success, checklist: [...] }
 export const getChecklist = async (bookingId) => {
   const res = await api.get(`/checklists/${bookingId}`);
-
-   // Return the response data to the React component.
   return res.data;
 };
 
-// PATCH /api/checklists/:itemId
-// Update a checklist item's status.
+// PUT /api/checklists/item/:itemId  body { status: "Pending" | "Completed" }  ->  { success, checklistItem }
 export const updateChecklistItem = async (itemId, status) => {
-  const res = await api.patch(`/checklists/${itemId}`, {
-    status,
-  });
-
-  // Return the updated checklist item.
+  const res = await api.put(`/checklists/item/${itemId}`, { status });
   return res.data;
 };

@@ -9,7 +9,7 @@
 // TODO(confirm): preferredTime is combined with preferredDate in the SERVER's local time zone.
 // TODO(confirm): requestedTasks = Booking.tasks titles; additionalRequirements = Booking.notes (admin's extra note).
 // CUSTOMER REQUEST (read-only): customerRequest = { description, images[] } from the ServiceRequest (the customer's own words + photos).
-// PRICE (read-only): price = Quotation.amount. Sent ONLY after the employee accepted (or the job is already running/done).
+// PRICE (read-only): price = Quotation.amount. Always sent, so the employee sees what the customer agreed to pay BEFORE and after accepting.
 // Employee sees only these statuses: Assigned (= Pending in the portal), In Progress, Completed.
 
 const mongoose = require("mongoose");
@@ -78,9 +78,7 @@ const toJobDTO = (booking, answer) => {
 
   const status = canonicalStatus(booking.status);
 
-  // The employee may see the price only after he accepted the job.
-  const priceUnlocked =
-    answer?.response === "Accepted" || status === "In Progress" || status === "Completed";
+  // The agreed price (quotation amount) is shown before and after Accept.
   const amount = booking.quotation?.amount;
 
   return {
@@ -102,7 +100,7 @@ const toJobDTO = (booking, answer) => {
       description: request?.description || "",
       images: Array.isArray(request?.images) ? request.images : [],
     },
-    price: priceUnlocked && typeof amount === "number" ? amount : null,
+    price: typeof amount === "number" ? amount : null,
   };
 };
 

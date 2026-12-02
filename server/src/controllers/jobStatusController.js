@@ -19,6 +19,11 @@ COMPLETE RULES:
 - Job status is In Progress
 - Completion Gate passes (3 photos + a note)
 
+INVOICE (lead, 1 Dec): after the job is Completed, createInvoiceForBooking (utils/invoiceHelper.js) makes the invoice
+for the booking. It runs once (an existing invoice is reused, so no double invoice). If the invoice step fails, the job
+STAYS Completed: the error is only logged and the response says invoiceCreated: false.
+TODO(confirm): lead to confirm that an invoice failure must not undo the completion.
+
 STATUS STYLE: status is READ in any style ("assigned", "Assigned", "in_progress"...)
 and WRITTEN in the same style as the booking already has (utils/bookingStatus.js writeStatus),
 because the customer screens only understand "in_progress" / "completed" (Dev_A).
@@ -41,6 +46,7 @@ const logAudit = require("../utils/logAudit");
 const AssignmentResponse = require("../models/AssignmentResponse");
 const { checkCompletion } = require("./completionController");
 const { canonicalStatus, statusIn, writeStatus } = require("../utils/bookingStatus");
+const { createInvoiceForBooking } = require("../utils/invoiceHelper");
 
 // PUT /api/employee/jobs/:id/start
 const startJob = async (req, res) => {
@@ -253,10 +259,25 @@ const completeJob = async (req, res) => {
       newValue: "Completed",
     });
 
+    // The job is Completed now. Make its invoice (once). A failure here must NOT undo the completion.
+    let invoiceCreated = false;
+
+    try {
+      const invoice = await createInvoiceForBooking(updated._id);
+      invoiceCreated = Boolean(invoice);
+
+      if (!invoice) {
+        console.warn("completeJob: no invoice was created for booking", updated._id.toString());
+      }
+    } catch (invoiceError) {
+      console.error("completeJob: invoice creation failed:", invoiceError.message);
+    }
+
     return res.json({
       success: true,
       message: "Work completed",
       status: canonicalStatus(updated.status),
+      invoiceCreated,
     });
   } catch (error) {
     console.error("completeJob error:", error.message);

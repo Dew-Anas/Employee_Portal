@@ -1,7 +1,9 @@
+// client/src/pages/Dashboard/Dashboard.jsx
 // Dashboard: welcome header with the employee's photo, a real notification bell
 // (new jobs assigned by admin) and the assignment / attendance overview.
 // Bell is DERIVED from GET /employee/jobs: status "Assigned" with no Accept/Decline yet.
 // No notifications collection (lead decision). Refreshes every 60 seconds.
+// RATING: a "My rating" card (approved customer reviews) sits under Attendance and links to /ratings.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -19,6 +21,7 @@ import {
 import JobSummary from "../../components/common/JobSummary";
 import AttendanceStatus from "../../components/common/AttendanceStatus";
 import UserAvatar from "../../components/common/UserAvatar";
+import RatingSummaryCard from "../../components/ratings/RatingSummaryCard";
 
 import { getMyJobs } from "../../services/jobService";
 import { isNewAssignment, getCountableJobs } from "../../utils/jobStats";
@@ -316,7 +319,8 @@ function Dashboard() {
             )}
           </section>
 
-          {/* Attendance */}
+          {/* Attendance + rating */}
+          <div className="min-w-0 space-y-5">
           <section className="min-w-0 rounded-2xl border border-line bg-surface p-5 sm:p-6">
             <div className="flex items-center justify-between gap-3">
               <div>
@@ -339,6 +343,9 @@ function Dashboard() {
               <LuArrowRight size={17} />
             </Link>
           </section>
+
+          <RatingSummaryCard />
+          </div>
         </div>
 
         {/* Desktop footer */}

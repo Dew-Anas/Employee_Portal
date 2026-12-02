@@ -1,9 +1,13 @@
+// client/src/pages/Profile/Profile.jsx
 // Employee profile: photo (change / remove) + details from registration, editable contact info,
 // collapsible password change, and confirmation dialogs.
 // Data: GET /auth/me, GET|PUT|DELETE /auth/me/photo, PUT /auth/profile, PUT /auth/change-password.
+// PHOTO: a small camera badge on the picture opens a menu (Change photo / Remove photo), like WhatsApp or LinkedIn.
+// REPUTATION: the star rating sits under the name; the approved customer reviews are the first block on the right (#reviews).
+//             Both read GET /api/reviews through useMyReviews (read only).
 
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   LuLogOut,
   LuUserRound,
@@ -22,6 +26,9 @@ import {
 
 import { useAuth } from "../../context/AuthContext";
 import api from "../../services/api";
+import useMyReviews from "../../hooks/useMyReviews";
+import RatingBadge from "../../components/ratings/RatingBadge";
+import ReviewsSection from "../../components/ratings/ReviewsSection";
 
 const phoneRegex = /^\+?\d{9,15}$/;
 const MAX_PHOTO_SIZE = 3 * 1024 * 1024;
@@ -98,7 +105,11 @@ function ConfirmDialog({ icon: Icon, title, message, confirmText, busy, onConfir
 function Profile() {
   const { user, logout, updateUser } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const fileInputRef = useRef(null);
+
+  // Approved customer reviews (rating under the name + reviews block)
+  const reviews = useMyReviews();
 
   // Photo
   const [photoUrl, setPhotoUrl] = useState("");
@@ -107,6 +118,8 @@ function Profile() {
   const [photoError, setPhotoError] = useState("");
   const [photoSuccess, setPhotoSuccess] = useState("");
   const [showRemovePhoto, setShowRemovePhoto] = useState(false);
+  const [showPhotoMenu, setShowPhotoMenu] = useState(false);
+  const photoMenuRef = useRef(null);
 
   // Details form
   const [firstName, setFirstName] = useState(user?.firstName || "");
@@ -283,6 +296,32 @@ function Profile() {
     }
   };
 
+  // Close the photo menu on outside click or Escape
+  useEffect(() => {
+    if (!showPhotoMenu) return undefined;
+
+    const onPointerDown = (e) => {
+      if (photoMenuRef.current && !photoMenuRef.current.contains(e.target)) {
+        setShowPhotoMenu(false);
+      }
+    };
+    const onKey = (e) => e.key === "Escape" && setShowPhotoMenu(false);
+
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [showPhotoMenu]);
+
+  // "/profile#reviews" (from the Dashboard) scrolls to the reviews once they have loaded.
+  useEffect(() => {
+    if (location.hash !== "#reviews" || reviews.loading) return;
+
+    document.getElementById("reviews")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [location.hash, reviews.loading]);
+
   const handleLogout = () => {
     logout();
     navigate("/login");
@@ -300,56 +339,88 @@ function Profile() {
           <div className="min-w-0 space-y-5">
             <section className="rounded-2xl border border-line bg-surface p-5">
               <div className="flex flex-col items-center text-center">
-                <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-2 border-primary/30 bg-elevated">
-                  {photoUrl ? (
-                    <img src={photoUrl} alt="Profile" className="h-full w-full object-cover" />
-                  ) : (
-                    <span className="font-heading text-2xl font-bold text-primary">
-                      {initials || <LuUserRound size={34} />}
-                    </span>
-                  )}
-                </div>
+                {/* Picture with a camera badge; the badge opens the photo menu */}
+                <div className="relative" ref={photoMenuRef}>
+                  <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-2 border-primary/30 bg-elevated">
+                    {photoUrl ? (
+                      <img src={photoUrl} alt="Profile" className="h-full w-full object-cover" />
+                    ) : (
+                      <span className="font-heading text-2xl font-bold text-primary">
+                        {initials || <LuUserRound size={34} />}
+                      </span>
+                    )}
+                  </div>
 
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/jpeg,image/png"
-                  onChange={handlePhotoSelect}
-                  className="hidden"
-                />
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png"
+                    onChange={handlePhotoSelect}
+                    className="hidden"
+                  />
 
-                <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
                   <button
                     type="button"
-                    onClick={() => fileInputRef.current?.click()}
+                    onClick={() => setShowPhotoMenu((v) => !v)}
                     disabled={photoBusy}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-line px-3.5 py-1.5 text-xs font-semibold text-ink transition hover:border-primary hover:text-primary disabled:opacity-60"
+                    aria-label="Edit profile photo"
+                    aria-haspopup="menu"
+                    aria-expanded={showPhotoMenu}
+                    className="absolute bottom-0 right-0 flex h-8 w-8 items-center justify-center rounded-full border border-line bg-surface text-ink shadow-md ring-2 ring-surface transition hover:border-primary hover:text-primary disabled:opacity-60"
                   >
-                    <LuCamera size={14} />
-                    {photoBusy ? "Please wait..." : user?.hasPhoto ? "Change photo" : "Add photo"}
+                    <LuCamera size={15} />
                   </button>
 
-                  {user?.hasPhoto && (
-                    <button
-                      type="button"
-                      onClick={() => setShowRemovePhoto(true)}
-                      disabled={photoBusy}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-line px-3.5 py-1.5 text-xs font-semibold text-muted transition hover:border-red-400 hover:text-red-400 disabled:opacity-60"
+                  {showPhotoMenu && (
+                    <div
+                      role="menu"
+                      className="absolute left-1/2 top-full z-30 mt-2 w-48 -translate-x-1/2 overflow-hidden rounded-xl border border-line bg-surface py-1 text-left shadow-xl"
                     >
-                      <LuTrash2 size={14} />
-                      Remove
-                    </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setShowPhotoMenu(false);
+                          fileInputRef.current?.click();
+                        }}
+                        className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-sm text-ink transition hover:bg-elevated"
+                      >
+                        <LuCamera size={15} className="text-muted" />
+                        {user?.hasPhoto ? "Change photo" : "Add photo"}
+                      </button>
+
+                      {user?.hasPhoto && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setShowPhotoMenu(false);
+                            setShowRemovePhoto(true);
+                          }}
+                          className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-sm text-red-400 transition hover:bg-red-400/10"
+                        >
+                          <LuTrash2 size={15} />
+                          Remove photo
+                        </button>
+                      )}
+
+                      <p className="border-t border-line px-3.5 py-2 text-[11px] text-muted">
+                        JPG or PNG, up to 2MB
+                      </p>
+                    </div>
                   )}
                 </div>
 
+                {photoBusy && <p className="mt-2 text-xs text-muted">Please wait...</p>}
                 {photoError && <p className="mt-2 text-xs text-red-400">{photoError}</p>}
                 {photoSuccess && <p className="mt-2 text-xs text-teal">{photoSuccess}</p>}
-                <p className="mt-2 text-[11px] text-muted">JPG or PNG, up to 2MB</p>
 
+                {/* Identity: name, rating, email, status, skills */}
                 <h2 className="mt-4 font-heading text-lg font-bold">
                   {user?.firstName} {user?.lastName}
                 </h2>
-                <p className="mt-0.5 break-all text-sm text-muted">{user?.email}</p>
+                <RatingBadge summary={reviews.data?.summary || null} />
+                <p className="mt-1.5 break-all text-sm text-muted">{user?.email}</p>
 
                 <span className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-teal/25 bg-teal/10 px-3 py-1 text-[11px] font-semibold text-teal">
                   <span className="h-1.5 w-1.5 rounded-full bg-teal" />
@@ -391,8 +462,15 @@ function Profile() {
             </section>
           </div>
 
-          {/* Right: edit, password, logout */}
+          {/* Right: reviews, edit, password, logout */}
           <div className="min-w-0 space-y-5">
+            <ReviewsSection
+              data={reviews.data}
+              loading={reviews.loading}
+              error={reviews.error}
+              onRetry={reviews.reload}
+            />
+
             <section className="rounded-2xl border border-line bg-surface p-5">
               <h2 className="font-heading text-base font-bold">Edit details</h2>
               <p className="mt-1 text-sm text-muted">
