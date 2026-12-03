@@ -1,22 +1,13 @@
 // client/src/pages/Dashboard/Dashboard.jsx
-// Dashboard: welcome header with the employee's photo, a real notification bell
-// (new jobs assigned by admin) and the assignment / attendance overview.
+// Dashboard: greeting, notification bell (new jobs assigned by admin),
+// assignment overview, attendance status and the "My rating" card.
 // Bell is DERIVED from GET /employee/jobs: status "Assigned" with no Accept/Decline yet.
 // No notifications collection (lead decision). Refreshes every 60 seconds.
-// RATING: a "My rating" card (approved customer reviews) sits under Attendance and links to /ratings.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
-import {
-  LuArrowRight,
-  LuRefreshCw,
-  LuSun,
-  LuMoon,
-  LuBell,
-  LuX,
-  LuClipboardList,
-} from "react-icons/lu";
+import { LuRefreshCw, LuSun, LuMoon, LuBell } from "react-icons/lu";
 
 import JobSummary from "../../components/common/JobSummary";
 import AttendanceStatus from "../../components/common/AttendanceStatus";
@@ -53,9 +44,9 @@ const writeSeen = (ids) => {
 const jobId = (job) => String(job.id ?? job._id ?? job.bookingId ?? "");
 
 const formatWhen = (value) => {
-  if (!value) return "Schedule to be confirmed";
+  if (!value) return "Time not set";
   const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return "Schedule to be confirmed";
+  if (Number.isNaN(d.getTime())) return "Time not set";
   return d.toLocaleString("en-GB", {
     day: "numeric",
     month: "short",
@@ -63,6 +54,10 @@ const formatWhen = (value) => {
     minute: "2-digit",
   });
 };
+
+const iconButton =
+  "flex h-9 w-9 items-center justify-center rounded-md text-muted transition-colors " +
+  "hover:bg-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
 
 function Dashboard() {
   const { theme, toggleTheme } = useTheme();
@@ -78,11 +73,18 @@ function Dashboard() {
 
   const displayName =
     [user?.firstName, user?.lastName].filter(Boolean).join(" ").trim() || "Employee";
+  const firstName = user?.firstName || "there";
 
-  const hour = new Date().getHours();
+  const now = new Date();
+  const hour = now.getHours();
   const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  const today = now.toLocaleDateString("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
 
-  // silent = background refresh (no spinner, keeps the current list on failure)
+  // silent = background refresh (no skeleton, keeps the current list on failure)
   const loadJobs = useCallback(async (silent = false) => {
     if (!silent) {
       setLoading(true);
@@ -107,7 +109,7 @@ function Dashboard() {
     return () => clearInterval(timer);
   }, [loadJobs]);
 
-  // Close the bell when clicking outside it
+  // Close the bell on outside click or Escape
   useEffect(() => {
     if (!notificationsOpen) return undefined;
 
@@ -116,9 +118,16 @@ function Dashboard() {
         setNotificationsOpen(false);
       }
     };
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setNotificationsOpen(false);
+    };
 
     document.addEventListener("mousedown", onPointerDown);
-    return () => document.removeEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, [notificationsOpen]);
 
   const newJobs = jobs.filter(isNewAssignment);
@@ -137,12 +146,12 @@ function Dashboard() {
   };
 
   return (
-    <main className="min-h-screen bg-page px-4 pb-28 pt-4 text-ink sm:px-6 sm:pt-6 lg:px-10 lg:pb-8">
-      <div className="mx-auto max-w-7xl">
-        {/* Top header */}
-        <header className="flex min-h-14 items-center justify-between border-b border-line pb-4">
-          {/* Mobile logo: desktop logo is in the sidebar */}
-          <Link to="/" aria-label="ServicePro Dashboard" className="flex items-center lg:hidden">
+    <main className="min-h-screen bg-page px-4 pb-28 pt-3 text-ink sm:px-6 lg:px-10 lg:pb-12">
+      <div className="mx-auto max-w-6xl">
+        {/* Top bar */}
+        <header className="flex h-14 items-center justify-between">
+          {/* Mobile logo: the desktop logo lives in the sidebar */}
+          <Link to="/" aria-label="ServicePro home" className="flex items-center lg:hidden">
             <img
               src={
                 theme === "dark"
@@ -154,21 +163,15 @@ function Dashboard() {
             />
           </Link>
 
-          <div className="hidden lg:block">
-            <p className="text-sm font-semibold text-ink">Employee Workspace</p>
-            <p className="mt-0.5 text-xs text-muted">Field Operations</p>
-          </div>
-
-          <div className="ml-auto flex items-center gap-2 sm:gap-3">
-            {/* Theme switcher */}
+          <div className="ml-auto flex items-center gap-1">
             <button
               type="button"
               onClick={toggleTheme}
               aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
               title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
-              className="flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-surface text-muted transition hover:border-primary hover:text-primary"
+              className={iconButton}
             >
-              {theme === "dark" ? <LuSun size={19} /> : <LuMoon size={19} />}
+              {theme === "dark" ? <LuSun size={18} /> : <LuMoon size={18} />}
             </button>
 
             {/* Notification bell */}
@@ -178,51 +181,37 @@ function Dashboard() {
                 onClick={toggleBell}
                 aria-label={
                   unseenCount > 0
-                    ? `Open notifications, ${unseenCount} new`
-                    : "Open notifications"
+                    ? `Notifications, ${unseenCount} unread`
+                    : "Notifications"
                 }
                 aria-expanded={notificationsOpen}
-                className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-surface text-muted transition hover:border-primary hover:text-primary"
+                aria-haspopup="true"
+                className={iconButton}
               >
-                <LuBell size={19} />
+                <LuBell size={18} />
                 {unseenCount > 0 && (
-                  <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white ring-2 ring-page">
+                  <span className="absolute right-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-semibold leading-none text-white ring-2 ring-page">
                     {unseenCount > 9 ? "9+" : unseenCount}
                   </span>
                 )}
               </button>
 
               {notificationsOpen && (
-                <div className="absolute right-0 top-12 z-50 w-[min(340px,calc(100vw-32px))] overflow-hidden rounded-2xl border border-line bg-surface shadow-xl">
-                  <div className="flex items-center justify-between border-b border-line px-4 py-3">
-                    <div>
-                      <h2 className="text-sm font-semibold text-ink">Notifications</h2>
+                <div className="absolute right-0 top-11 z-50 w-[min(340px,calc(100vw-32px))] overflow-hidden rounded-lg border border-line bg-surface shadow-lg">
+                  <div className="border-b border-line px-4 py-3">
+                    <h2 className="text-sm font-semibold">Notifications</h2>
+                    {newJobs.length > 0 && (
                       <p className="mt-0.5 text-xs text-muted">
-                        {newJobs.length > 0
-                          ? `${newJobs.length} job${newJobs.length > 1 ? "s" : ""} waiting for your response`
-                          : "Work updates"}
+                        {newJobs.length} {newJobs.length === 1 ? "job needs" : "jobs need"} your
+                        response
                       </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setNotificationsOpen(false)}
-                      aria-label="Close notifications"
-                      className="flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-elevated hover:text-ink"
-                    >
-                      <LuX size={17} />
-                    </button>
+                    )}
                   </div>
 
                   {newJobs.length === 0 ? (
-                    <div className="px-5 py-8 text-center">
-                      <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-elevated text-muted">
-                        <LuBell size={20} />
-                      </div>
-                      <p className="mt-3 text-sm font-semibold text-ink">You are all caught up</p>
-                      <p className="mx-auto mt-1 max-w-[230px] text-xs leading-5 text-muted">
-                        When Admin assigns you a new job, it will appear here.
-                      </p>
-                    </div>
+                    <p className="px-4 py-6 text-sm text-muted">
+                      Nothing new. Jobs assigned by Admin will show up here.
+                    </p>
                   ) : (
                     <ul className="max-h-80 divide-y divide-line overflow-y-auto">
                       {newJobs.map((job) => (
@@ -230,21 +219,19 @@ function Dashboard() {
                           <Link
                             to={`/assignments/${jobId(job)}`}
                             onClick={() => setNotificationsOpen(false)}
-                            className="flex items-start gap-3 px-4 py-3 transition hover:bg-elevated"
+                            className="block px-4 py-3 transition-colors hover:bg-elevated focus-visible:bg-elevated focus-visible:outline-none"
                           >
-                            <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                              <LuClipboardList size={17} />
-                            </div>
-                            <div className="min-w-0">
-                              <p className="text-sm font-semibold text-ink">New job assigned</p>
-                              <p className="mt-0.5 truncate text-xs text-ink">
-                                {job.serviceName || "Service"}
-                                {job.customerName ? ` · ${job.customerName}` : ""}
+                            <p className="truncate text-sm font-medium">
+                              {job.serviceName || "Service"}
+                            </p>
+                            {job.customerName && (
+                              <p className="mt-0.5 truncate text-xs text-muted">
+                                {job.customerName}
                               </p>
-                              <p className="mt-0.5 text-[11px] text-muted">
-                                {formatWhen(job.scheduledAt)} · Tap to accept or decline
-                              </p>
-                            </div>
+                            )}
+                            <p className="mt-1 text-xs tabular-nums text-muted">
+                              {formatWhen(job.scheduledAt)}
+                            </p>
                           </Link>
                         </li>
                       ))}
@@ -254,107 +241,122 @@ function Dashboard() {
               )}
             </div>
 
-            {/* Employee profile link */}
+            {/* Profile */}
             <Link
               to="/profile"
               aria-label={`Open ${displayName}'s profile`}
-              className="flex min-w-0 items-center gap-2 border-l border-line pl-3"
+              className="ml-2 flex items-center gap-2.5 rounded-md py-1 pl-1 pr-2 transition-colors hover:bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              <UserAvatar size={36} />
-              <div className="hidden min-w-0 sm:block">
-                <p className="max-w-32 truncate text-sm font-semibold text-ink">{displayName}</p>
-                <p className="text-[11px] text-muted">View profile</p>
-              </div>
+              <UserAvatar size={32} />
+              <span className="hidden max-w-36 truncate text-sm font-medium sm:block">
+                {displayName}
+              </span>
             </Link>
           </div>
         </header>
 
-        {/* Welcome */}
-        <section className="mb-7 mt-6 sm:mt-8">
-          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
-            {greeting}
-          </p>
-          <h1 className="mt-2 font-heading text-2xl font-bold tracking-tight text-ink sm:text-3xl">
-            Welcome, {displayName}
+        {/* Greeting */}
+        <section className="pb-8 pt-8 sm:pt-12">
+          <p className="text-sm text-muted">{today}</p>
+          <h1 className="mt-1 font-heading text-3xl font-semibold tracking-tight sm:text-4xl">
+            {greeting}, {firstName}
           </h1>
-          <p className="mt-2 max-w-xl text-sm leading-6 text-muted">
-            Review your assignments and keep track of your daily activities.
-          </p>
+
+          {newJobs.length > 0 && (
+            <p className="mt-4 text-sm text-muted">
+              You have{" "}
+              <Link
+                to={`/assignments/${jobId(newJobs[0])}`}
+                className="font-medium text-primary underline-offset-4 hover:underline"
+              >
+                {newJobs.length} new {newJobs.length === 1 ? "job" : "jobs"}
+              </Link>{" "}
+              waiting for accept or decline.
+            </p>
+          )}
         </section>
 
-        {/* Main content */}
-        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(280px,0.85fr)] lg:gap-8">
-          {/* Assignment overview */}
-          <section className="min-w-0 rounded-2xl border border-line bg-surface p-5 sm:p-7">
-            <div className="mb-5 flex items-center justify-between gap-3">
-              
+        {/* Content */}
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-10">
+          {/* Assignments */}
+          <section
+            aria-labelledby="assignments-heading"
+            className="min-w-0 rounded-lg border border-line bg-surface"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-4 sm:px-6">
+              <div>
+                <h2 id="assignments-heading" className="text-base font-semibold">
+                  Assignments
+                </h2>
+                <p className="mt-0.5 text-xs text-muted">Refreshes every minute</p>
+              </div>
 
-             
+              <button
+                type="button"
+                onClick={() => loadJobs()}
+                disabled={loading}
+                aria-label="Refresh assignments"
+                title="Refresh"
+                className={`${iconButton} disabled:opacity-50`}
+              >
+                <LuRefreshCw size={16} className={loading ? "animate-spin" : ""} />
+              </button>
             </div>
 
-            {loading ? (
-              <div className="flex min-h-40 items-center justify-center" role="status">
-                <div className="text-center">
-                  <div className="mx-auto h-7 w-7 animate-spin rounded-full border-2 border-line border-t-primary" />
-                  <p className="mt-4 text-sm text-muted">Loading your assignments...</p>
+            <div className="p-5 sm:p-6">
+              {loading ? (
+                <div className="space-y-3" role="status" aria-label="Loading assignments">
+                  <div className="h-16 animate-pulse rounded-md bg-elevated" />
+                  <div className="h-16 animate-pulse rounded-md bg-elevated" />
+                  <div className="h-16 w-2/3 animate-pulse rounded-md bg-elevated" />
                 </div>
-              </div>
-            ) : error ? (
-              <div className="flex min-h-40 flex-col items-center justify-center text-center">
-                <p className="text-sm font-semibold text-ink">Unable to load assignments</p>
-                <p className="mt-2 text-xs text-muted">
-                  Please check your connection and try again.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => loadJobs()}
-                  className="mt-5 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary/90"
-                >
-                  <LuRefreshCw size={15} />
-                  Try again
-                </button>
-              </div>
-            ) : (
-              <JobSummary jobs={getCountableJobs(jobs)} />
-            )}
+              ) : error ? (
+                <div className="py-8" role="alert">
+                  <p className="text-sm font-medium">Couldn't load your assignments</p>
+                  <p className="mt-1 text-sm text-muted">
+                    Check your internet connection, then try again.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => loadJobs()}
+                    className="mt-4 rounded-md border border-line px-3.5 py-2 text-sm font-medium transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    Try again
+                  </button>
+                </div>
+              ) : (
+                <JobSummary jobs={getCountableJobs(jobs)} />
+              )}
+            </div>
           </section>
 
           {/* Attendance + rating */}
-          <div className="min-w-0 space-y-5">
-          <section className="min-w-0 rounded-2xl border border-line bg-surface p-5 sm:p-6">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h2 className="font-heading text-lg font-bold text-ink">Attendance</h2>
-                <p className="mt-1 text-xs text-muted">Your current workday status</p>
-              </div>
-
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal/10 text-teal">
-                <span className="h-2 w-2 rounded-full bg-teal" />
-              </div>
-            </div>
-
-            <AttendanceStatus />
-
-            <Link
-              to="/attendance"
-              className="mt-5 flex items-center justify-between border-t border-line pt-4 text-sm font-semibold text-primary transition hover:text-primary/80"
+          <aside className="min-w-0 space-y-6">
+            <section
+              aria-labelledby="attendance-heading"
+              className="rounded-lg border border-line bg-surface"
             >
-              Open attendance
-              <LuArrowRight size={17} />
-            </Link>
-          </section>
+              <div className="px-5 pb-1 pt-4 sm:px-6">
+                <h2 id="attendance-heading" className="text-base font-semibold">
+                  Attendance
+                </h2>
+              </div>
 
-          <RatingSummaryCard />
-          </div>
+              <div className="px-5 pb-4 pt-3 sm:px-6">
+                <AttendanceStatus />
+              </div>
+
+              <Link
+                to="/attendance"
+                className="block border-t border-line px-5 py-3 text-sm font-medium text-primary transition-colors hover:bg-elevated focus-visible:bg-elevated focus-visible:outline-none sm:px-6"
+              >
+                Open attendance
+              </Link>
+            </section>
+
+            <RatingSummaryCard />
+          </aside>
         </div>
-
-        {/* Desktop footer */}
-        <footer className="mt-12 hidden border-t border-line pt-5 lg:block">
-          <div className="flex items-center justify-between gap-4">
-            <p className="text-xs text-muted">© {new Date().getFullYear()} ServicePro</p>
-            <p className="text-xs text-muted">Employee Workspace · Field Operations</p>
-          </div>
-        </footer>
       </div>
     </main>
   );
