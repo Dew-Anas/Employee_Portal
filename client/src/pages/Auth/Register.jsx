@@ -1,7 +1,9 @@
+// client/src/pages/Auth/Register.jsx
 // Employee self-registration. POST /registrations (multipart): details, password, his skills,
 // NIC front/back and profile photo. Skills = work groups from GET /skills (the admin's categories);
 // he ticks every group he works in, and gets the services inside those groups. The account stays inactive until an
 // admin activates it. Same validation rules as the backend registrationController.
+// EMAIL: a mistyped domain (gamail.com) shows "Did you mean ...?" with a one-tap fix; the server also checks the domain.
 
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -19,6 +21,7 @@ import {
 } from "react-icons/lu";
 import api from "../../services/api";
 import { isValidEmail } from "../../utils/validators";
+import { suggestEmail } from "../../utils/emailTypos";
 import AuthShell from "../../components/auth/AuthShell";
 import {
   TextField,
@@ -179,6 +182,9 @@ function Register() {
   const [error, setError] = useState("");
   const [submitted, setSubmitted] = useState("");
 
+  // "anas@gamail.com" -> "anas@gmail.com" (empty when the address looks fine)
+  const emailSuggestion = suggestEmail(form.email);
+
   // Skill groups + their services (GET /api/skills).
   const loadSkills = useCallback(async () => {
     setLoadingSkills(true);
@@ -233,6 +239,9 @@ function Register() {
     }
     if (!isValidEmail(email)) {
       return fail("Please enter a valid email address, e.g. name@example.com");
+    }
+    if (suggestEmail(email)) {
+      return fail(`Did you mean ${suggestEmail(email)}? Please check your email address.`);
     }
     if (!phoneRegex.test(phone)) return fail("Please enter a valid phone number (9-15 digits).");
     if (!nicRegex.test(nicNumber)) return fail("Please enter a valid NIC number.");
@@ -344,6 +353,20 @@ function Register() {
             placeholder="0771234567"
           />
         </div>
+
+        {emailSuggestion && (
+          <p className="-mt-2 text-sm text-amber-300" role="status">
+            Did you mean{" "}
+            <button
+              type="button"
+              onClick={() => setField("email")(emailSuggestion)}
+              className="font-semibold underline underline-offset-2 hover:text-amber-200"
+            >
+              {emailSuggestion}
+            </button>
+            ?
+          </p>
+        )}
 
         <TextField
           label="Residential address"

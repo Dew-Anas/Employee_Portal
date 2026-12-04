@@ -11,7 +11,7 @@
 const bcrypt = require("bcryptjs");
 const EmployeeProfile = require("../models/EmployeeProfile");
 const User = require("../models/User");
-const { isValidEmail } = require("../utils/validators");
+const { checkEmail } = require("../utils/emailCheck");
 const { resolveSelection } = require("../utils/skillCatalog");
 
 const nicRegex = /^(\d{9}[VvXx]|\d{12})$/;
@@ -55,12 +55,10 @@ const submitRegistration = async (req, res) => {
       });
     }
 
-    // 2. Email
-    if (!isValidEmail(email)) {
-      return res.status(400).json({
-        success: false,
-        message: "Enter a valid email address, e.g. name@example.com",
-      });
+    // 2. Email: format, common typos (gamail.com), and the domain must really accept mail
+    const emailCheck = await checkEmail(email);
+    if (!emailCheck.ok) {
+      return res.status(400).json({ success: false, message: emailCheck.message });
     }
 
     // 3. Phone
