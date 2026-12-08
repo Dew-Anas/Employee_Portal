@@ -2,6 +2,7 @@
 // WHY: Starts the Express API and mounts every route group of the employee portal.
 // INVOICES: /api/invoices is read-only (employee views the invoices the admin issued for his own jobs).
 // REVIEWS: /api/reviews is read-only (employee views the customer reviews the admin approved).
+// COMPANY: /api/company is read-only (company details printed on the invoice, from the admin contact data).
 
 const express = require("express");
 const cors = require("cors");
@@ -33,6 +34,9 @@ const employeeInvoiceRoutes = require("./routes/employeeInvoiceRoutes");
 
 // Approved customer reviews of the logged-in employee (read only)
 const employeeReviewRoutes = require("./routes/employeeReviewRoutes");
+
+// Company details (from the admin contact data) for the invoice paper
+const companyRoutes = require("./routes/companyRoutes");
 
 dotenv.config();
 
@@ -89,6 +93,9 @@ app.use("/api/invoices", employeeInvoiceRoutes);
 
 // Ratings (read only): GET /api/reviews
 app.use("/api/reviews", employeeReviewRoutes);
+
+// Company details (read only): GET /api/company
+app.use("/api/company", companyRoutes);
 
 // Server Port
 const PORT = process.env.PORT || 5000;
