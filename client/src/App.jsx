@@ -7,6 +7,7 @@ import { ThemeProvider } from "./context/ThemeContext";
 
 import Dashboard from "./pages/Dashboard/Dashboard";
 import EmployeeNavigation from "./components/layout/EmployeeNavigation";
+import TopBar from "./components/layout/TopBar";
 import Assignments from "./pages/Jobs/Assignments";
 import JobDetails from "./pages/Jobs/JobDetails";
 import Login from "./pages/Auth/Login";
@@ -17,11 +18,12 @@ import Attendance from "./pages/Attendance/Attendance";
 import Invoices from "./pages/Invoices/Invoices";
 import InvoiceDetails from "./pages/Invoices/InvoiceDetails";
 
-// Common layout for authenticated employees
+// Common layout for authenticated employees: top bar (theme, bell, profile) + page + navigation
 function EmployeeLayout() {
   return (
     <>
       <div className="min-h-screen pb-24 lg:pb-0 lg:pl-64">
+        <TopBar />
         <Outlet />
       </div>
 
