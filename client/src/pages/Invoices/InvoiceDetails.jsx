@@ -5,7 +5,7 @@
 // ROUTE: /invoices/:id  (id = invoice _id)
 // DATA: getMyInvoiceById() -> GET /api/invoices/:id, acknowledgeInvoice() -> POST /api/invoices/:id/acknowledge,
 //       getCompany() -> GET /api/company (company name / address / phone / email from the admin contact data).
-// ONE PAGE: the paper is compact, and the print CSS fits it on a single A4 sheet.
+// ONE PAGE: the paper is compact and fits one A4 sheet. Tables never scroll (long text wraps), so print and PDF show every row.
 // LAYOUT: the paper switches layout by ITS OWN width (container queries), not by the screen width, so the
 //         PDF copy (always A4 width) looks the same on a phone and on a desktop.
 // PDF: "Download PDF" draws a hidden A4-width copy of the paper (html-to-image) and saves it with jsPDF.
@@ -44,14 +44,13 @@ const DEFAULT_COMPANY = {
 const PAPER_WIDTH = 794; // A4 width in CSS pixels (210 mm at 96 dpi)
 
 const PRINT_CSS = `
-@page { size: A4; margin: 10mm; }
+@page { size: A4; margin: 8mm; }
 @media print {
   body * { visibility: hidden !important; }
   .pdf-clone { display: none !important; }
   .print-sheet, .print-sheet * { visibility: visible !important; }
   .print-sheet {
     position: absolute; left: 0; top: 0; width: 100%;
-    zoom: 0.94;
     border: 0 !important; border-radius: 0 !important; box-shadow: none !important;
     break-inside: avoid; page-break-inside: avoid;
     -webkit-print-color-adjust: exact; print-color-adjust: exact;
@@ -170,8 +169,8 @@ function InvoiceSheet({ invoice, company, flat = false, printable = false }) {
             Line Items &amp; Charges
           </h2>
 
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[420px] text-left">
+          <div>
+            <table className="w-full text-left">
               <thead>
                 <tr className="border-b border-slate-200 text-[10px] font-bold uppercase text-slate-400">
                   <th className="pb-2">Description</th>
@@ -255,8 +254,8 @@ function InvoiceSheet({ invoice, company, flat = false, printable = false }) {
                 Recorded Payments
               </h3>
 
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[420px] text-left text-[11px]">
+              <div>
+                <table className="w-full text-left text-[11px]">
                   <thead>
                     <tr className="border-b border-slate-200 text-slate-400">
                       <th className="pb-1.5 font-bold uppercase">Payment</th>
@@ -272,7 +271,7 @@ function InvoiceSheet({ invoice, company, flat = false, printable = false }) {
                           {payment.paymentNo || `PAY-${index + 1}`}
                         </td>
                         <td className="py-2 text-slate-600">{formatDate(payment.date)}</td>
-                        <td className="py-2 text-slate-700">{payment.method || "Payment"}</td>
+                        <td className="py-2 pr-2 text-slate-700">{payment.method || "Payment"}</td>
                         <td className="py-2 text-right font-mono font-bold text-emerald-600">
                           {formatMoney(payment.amount)}
                         </td>
